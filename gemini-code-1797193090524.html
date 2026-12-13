@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Recorrido Virtual Interactivo</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: #0e0e10;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      height: 100dvh;
+      width: 100vw;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Encabezado flotante */
+    .header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      padding: 16px 20px;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+    }
+
+    .scene-info h1 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+    }
+
+    .scene-info p {
+      font-size: 0.85rem;
+      color: #d4d4d8;
+      margin-top: 3px;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+    }
+
+    .counter-badge {
+      background: rgba(20, 20, 24, 0.75);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    /* Contenedor principal de la imagen */
+    .viewer {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #09090b;
+    }
+
+    .image-wrapper {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+
+    .image-wrapper.fade-out {
+      opacity: 0.25;
+      transform: scale(1.02);
+    }
+
+    #scene-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* En pantallas muy verticales, permite ver el encuadre completo si se desea */
+    @media (max-aspect-ratio: 4/3) {
+      #scene-img {
+        object-fit: contain;
+      }
+    }
+
+    /* Puntos interactivos (Hotspots) */
+    .hotspot {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      z-index: 15;
+      background: rgba(18, 18, 22, 0.82);
+      backdrop-filter: blur(6px);
+      color: #ffffff;
+      border: 1.5px solid rgba(255, 255, 255, 0.85);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+      transition: transform 0.2s ease, background 0.2s ease;
+      animation: pulse 2.2s infinite;
+    }
+
+    .hotspot:hover,
+    .hotspot:active {
+      transform: translate(-50%, -50%) scale(1.07);
+      background: #7a1624;
+      border-color: #ffffff;
+    }
+
+    .hotspot-dot {
+      width: 9px;
+      height: 9px;
+      background: #ffffff;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
+      70% { box-shadow: 0 0 0 11px rgba(255, 255, 255, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+    }
+
+    /* Flechas laterales */
+    .nav-arrow {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 20;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(18, 18, 22, 0.65);
+      backdrop-filter: blur(6px);
+      color: #ffffff;
+      font-size: 1.2rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+
+    .nav-arrow:hover {
+      background: rgba(122, 22, 36, 0.9);
+    }
+
+    .nav-prev { left: 14px; }
+    .nav-next { right: 14px; }
+
+    /* Barra inferior de ambientes */
+    .bottom-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      padding: 14px 16px 18px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.88), rgba(0, 0, 0, 0));
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .bottom-bar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .scene-pill {
+      flex: 0 0 auto;
+      background: rgba(28, 28, 32, 0.78);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #e4e4e7;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .scene-pill.active {
+      background: #7a1624;
+      border-color: #ffffff;
+      color: #ffffff;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="header">
+    <div class="scene-info">
+      <h1 id="scene-title">Cargando...</h1>
+      <p id="scene-desc"></p>
+    </div>
+    <div class="counter-badge" id="scene-counter">1 / 6</div>
+  </header>
+
+  <main class="viewer" id="viewer">
+    <button class="nav-arrow nav-prev" id="btn-prev" aria-label="Anterior">&#10094;</button>
+    <div class="image-wrapper" id="image-wrapper">
+      <img id="scene-img" src="" alt="Vista del recorrido" />
+      <div id="hotspots-layer"></div>
+    </div>
+    <button class="nav-arrow nav-next" id="btn-next" aria-label="Siguiente">&#10095;</button>
+  </main>
+
+  <nav class="bottom-bar" id="bottom-bar"></nav>
+
+  <script>
+    // Orden lógico del recorrido (apuntando a tus archivos 1.jpg a 6.jpg)
+    const scenes = [
+      {
+        id: 0,
+        file: "5.jpg",
+        title: "1. Ingreso Principal a la Plaza",
+        desc: "Acceso peatonal bajo la cubierta orgánica de bambú y áreas verdes.",
+        hotspots: [
+          { label: "Avanzar al corredor central", x: 52, y: 56, target: 1 },
+          { label: "Ir a la ciclovía", x: 18, y: 62, target: 4 }
+        ]
+      },
+      {
+        id: 1,
+        file: "4.jpg",
+        title: "2. Corredor Central y Zona Comercial",
+        desc: "Paseo arbolado con bancas de madera y locales en primer nivel.",
+        hotspots: [
+          { label: "Hacia plaza y escaleras", x: 64, y: 52, target: 2 },
+          { label: "Volver al ingreso", x: 25, y: 72, target: 0 }
+        ]
+      },
+      {
+        id: 2,
+        file: "2.jpg",
+        title: "3. Plaza Principal y Escaleras Eléctricas",
+        desc: "Núcleo de circulación vertical, puestos de venta y pavimento radial.",
+        hotspots: [
+          { label: "Subir a terraza superior", x: 21, y: 42, target: 3 },
+          { label: "Ir a zona de ciclovía", x: 75, y: 55, target: 4 }
+        ]
+      },
+      {
+        id: 3,
+        file: "1.jpg",
+        title: "4. Terraza Superior bajo Pérgola de Bambú",
+        desc: "Área de estancia en segundo nivel con deck de madera y mesas.",
+        hotspots: [
+          { label: "Bajar a plaza principal", x: 42, y: 55, target: 2 }
+        ]
+      },
+      {
+        id: 4,
+        file: "6.jpg",
+        title: "5. Ciclovía y Estacionamiento de Bicicletas",
+        desc: "Pérgola metálica con listones de madera junto a la fachada envolvente.",
+        hotspots: [
+          { label: "Ir a estacionamiento vehicular", x: 16, y: 56, target: 5 },
+          { label: "Volver a plaza principal", x: 49, y: 54, target: 2 }
+        ]
+      },
+      {
+        id: 5,
+        file: "3.jpg",
+        title: "6. Zona de Estacionamiento y Pérgola",
+        desc: "Área vehicular exterior con cobertura ondulada de bambú.",
+        hotspots: [
+          { label: "Volver a ciclovía", x: 24, y: 48, target: 4 },
+          { label: "Volver al inicio del recorrido", x: 78, y: 65, target: 0 }
+        ]
+      }
+    ];
+
+    let currentIndex = 0;
+    const imgEl = document.getElementById("scene-img");
+    const wrapperEl = document.getElementById("image-wrapper");
+    const titleEl = document.getElementById("scene-title");
+    const descEl = document.getElementById("scene-desc");
+    const counterEl = document.getElementById("scene-counter");
+    const hotspotsLayer = document.getElementById("hotspots-layer");
+    const bottomBar = document.getElementById("bottom-bar");
+
+    // Crear botones de navegación inferior
+    scenes.forEach((scene, idx) => {
+      const btn = document.createElement("button");
+      btn.className = "scene-pill";
+      btn.textContent = scene.title;
+      btn.onclick = () => goToScene(idx);
+      bottomBar.appendChild(btn);
+    });
+
+    function goToScene(index) {
+      if (index < 0) index = scenes.length - 1;
+      if (index >= scenes.length) index = 0;
+
+      wrapperEl.classList.add("fade-out");
+
+      setTimeout(() => {
+        currentIndex = index;
+        const scene = scenes[currentIndex];
+        imgEl.src = scene.file;
+        titleEl.textContent = scene.title;
+        descEl.textContent = scene.desc;
+        counterEl.textContent = `${currentIndex + 1} / ${scenes.length}`;
+
+        // Actualizar botones inferiores
+        const pills = bottomBar.querySelectorAll(".scene-pill");
+        pills.forEach((pill, i) => {
+          pill.classList.toggle("active", i === currentIndex);
+          if (i === currentIndex) {
+            pill.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+          }
+        });
+
+        // Dibujar hotspots
+        hotspotsLayer.innerHTML = "";
+        scene.hotspots.forEach(hs => {
+          const btn = document.createElement("button");
+          btn.className = "hotspot";
+          btn.style.left = `${hs.x}%`;
+          btn.style.top = `${hs.y}%`;
+          btn.innerHTML = `<span class="hotspot-dot"></span><span>${hs.label}</span>`;
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            goToScene(hs.target);
+          };
+          hotspotsLayer.appendChild(btn);
+        });
+
+        wrapperEl.classList.remove("fade-out");
+      }, 180);
+    }
+
+    document.getElementById("btn-prev").onclick = () => goToScene(currentIndex - 1);
+    document.getElementById("btn-next").onclick = () => goToScene(currentIndex + 1);
+
+    // Navegación con teclado (flechas izquierda/derecha)
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") goToScene(currentIndex - 1);
+      if (e.key === "ArrowRight") goToScene(currentIndex + 1);
+    });
+
+    // Gestos táctiles (deslizar con el dedo en celular)
+    let touchStartX = 0;
+    const viewer = document.getElementById("viewer");
+    viewer.addEventListener("touchstart", (e) => {
+      touchStartX = e.changedTouches[0].screenX;
+    }, { passive: true });
+
+    viewer.addEventListener("touchend", (e) => {
+      const diff = e.changedTouches[0].screenX - touchStartX;
+      if (Math.abs(diff) > 45) {
+        if (diff < 0) goToScene(currentIndex + 1);
+        else goToScene(currentIndex - 1);
+      }
+    }, { passive: true });
+
+    // Iniciar en la primera vista
+    goToScene(0);
+  </script>
+</body>
+</html>
